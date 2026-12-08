@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>福彩3D走势分析工具</title>
+<style>
+body{font-family:-apple-system,BlinkMacSystemFont,Arial;margin:0;background:#f3f5f8;color:#222;padding:15px}
+h2{margin:8px 0 15px}
+.card{background:white;padding:15px;border-radius:12px;margin:12px 0;box-shadow:0 2px 8px #ddd}
+textarea{width:100%;height:180px;box-sizing:border-box;border:1px solid #ccc;border-radius:8px;padding:10px;font-size:16px}
+button{background:#1769d2;color:white;border:0;border-radius:8px;padding:12px 18px;font-size:15px;margin:5px 3px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:10px}
+td,th{border:1px solid #ddd;padding:7px;text-align:center}
+th{background:#edf3fc}
+.num{font-size:22px;font-weight:bold;letter-spacing:3px;color:#1769d2}
+.small{font-size:13px;color:#666}
+</style>
+</head>
+<body>
+<h2>福彩3D走势分析工具</h2>
+<div class="card">
+<b>历史开奖号码（旧期在上，最新一期在下）</b>
+<p class="small">每行输入一个三位数，例如 069、041。支持换行或逗号。</p>
+<textarea id="data" placeholder="382&#10;190&#10;849&#10;428&#10;069"></textarea>
+<br>
+<button onclick="analyze()">开始分析</button>
+<button onclick="clearData()">清空</button>
+<button onclick="exportCSV()">导出统计CSV</button>
+</div>
+<div id="result"></div>
+<script>
+let stats=[],candidates=[],seven=[];
+function parse(){
+ let raw=document.getElementById('data').value.trim();
+ let a=raw.split(/[\s,，、;；|]+/).filter(x=>x!=="");
+ if(a.some(x=>!/^\d{3}$/.test(x)))throw Error("数据格式错误：每期必须是三位数字，例如 069。");
+ return a;
+}
+function calc(a){
+ let positions=[];
+ for(let p=0;p<3;p++){
+  let freq=Array(10).fill(0),miss=Array(10).fill(0),maxmiss=Array(10).fill(0);
+  a.forEach(x=>freq[+x[p]]++);
+  for(let d=0;d<10;d++){
+   let gap=0,found=false;
+   for(let i=a.length-1;i>=0;i--){
+    if(+a[i][p]===d){found=true;break}
+    gap++;
+   }
+   miss[d]=gap;
+   let run=0;
+   for(let i=0;i<a.length;i++){
+    if(+a[i][p]===d)run=0;
+    else{run++;maxmiss[d]=Math.max(maxmiss[d],run)}
+   }
+   if(!found)miss[d]=a.length;
+  }
+  let recent=a.slice(-10),previous=a.slice(-20,-10);
+  let r=Array(10).fill(0),pr=Array(10).fill(0);
+  recent.forEach(x=>r[+x[p]]++);
+  previous.forEach(x=>pr[+x[p]]++);
+  let score=Array.from({length:10},(_,d)=>2*r[d]+.65*pr[d]+.15*freq[d]+.12*Math.min(miss[d],8));
+  positions.push({freq,miss,maxmiss,r,pr,score});
+ }
+ return positions;
+}
+function rank(s){
+ return [...Array(10).keys()].sort((a,b)=>s.score[b]-s.score[a]||s.r[b]-s.r[a]||s.freq[b]-s.freq[a]);
+}
+function makeCandidates(s){
+ let ranks=s.map(rank);
+ let out=[];
+ for(let i=0;i<10;i++){
+  let n=[];
+  for(let p=0;p<3;p++)n.push(ranks[p][i]);
+  out.push(n.join(""));
+ }
+ return out;
+}
+function makeSeven(s){
+ let total=Array(10).fill(0);
+ for(let d=0;d<10;d++){
+  total[d]=s.reduce((v,x)=>v+x.score[d],0);
+ }
+ return [...Array(10).keys()].sort((a,b)=>total[b]-total[a]).slice(0,7).sort((a,b)=>a-b);
+}
+function analyze(){
+ try{
+  let a=parse();
+  if(a.length<10)throw Error("至少输入10期数据，才能分析。");
+  stats=calc(a);
+  candidates=makeCandidates(stats);
+  seven=makeSeven(stats);
+  let html='<div class="card"><b>数据概况</b><p>共 '+a.length+' 期，最新一期：<span class="num">'+a[a.length-1]+'</span></p></div>';
+  html+='<div class="card"><b>百位、十位、个位统计</b>';
+  ['百位','十位','个位'].forEach((name,p)=>{
+   html+='<h4>'+name+'</h4><table><tr><th>数字</th><th>近10期</th><th>前10期</th><th>总频次</th><th>当前遗漏</th><th>最大遗漏</th></tr>';
+   for(let d=0;d<10;d++){
+    let s=stats[p];
+    html+='<tr><td>'+d+'</td><td>'+s.r[d]+'</td><td>'+s.pr[d]+'</td><td>'+s.freq[d]+'</td><td>'+s.miss[d]+'</td><td>'+s.maxmiss[d]+'</td></tr>';
+   }
+   html+='</table>';
+  });
+  html+='</div><div class="card"><b>10组三位候选</b><p class="small">百位、十位、个位分别排序组合，仅供历史走势研究。</p>';
+  candidates.forEach((n,i)=>html+='<p>'+(i+1)+'. <span class="num">'+n+'</span></p>');
+  html+='</div><div class="card"><b>7数字集合</b><p class="num">'+seven.join(' ')+'</p><p class="small">开奖号码的三个数字都在集合中，才算命中。</p></div>';
+  html+='<div class="card"><b>历史滚动回测</b><p class="small">每次只用目标期之前的数据。10组三位必须完全匹配；7数字必须包含开奖号码的全部三个数字。</p>';
+  let exact=0,hit7=0,count=0;
+  for(let i=20;i<a.length;i++){
+   let old=a.slice(0,i),s=calc(old),c=makeCandidates(s),z=makeSeven(s),actual=a[i];
+   let ok=c.includes(actual),ok7=[...actual].every(d=>z.includes(+d));
+   if(ok)exact++;if(ok7)hit7++;count++;
+  }
+  html+='<p>回测期数：'+count+'</p><p>10组三位命中：'+exact+' 次</p><p>7数字命中：'+hit7+' 次</p></div>';
+  html+='<div class="card small">说明：统计和回测只反映输入历史数据，不代表能预测或保证未来开奖结果。请理性看待。</div>';
+  document.getElementById('result').innerHTML=html;
+ }catch(e){alert(e.message)}
+}
+function clearData(){document.getElementById('data').value='';document.getElementById('result').innerHTML='';}
+function exportCSV(){
+ if(!stats.length){alert('请先分析');return}
+ let rows=[['位置','数字','近10期','前10期','总频次','当前遗漏','最大遗漏']];
+ ['百位','十位','个位'].forEach((name,p)=>{for(let d=0;d<10;d++){let s=stats[p];rows.push([name,d,s.r[d],s.pr[d],s.freq[d],s.miss[d],s.maxmiss[d]])}});
+ let csv='\uFEFF'+rows.map(r=>r.join(',')).join('\n');
+ let blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+ let url=URL.createObjectURL(blob),link=document.createElement('a');
+ link.href=url;link.download='福彩3D统计.csv';link.click();URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
